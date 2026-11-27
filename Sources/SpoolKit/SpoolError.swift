@@ -16,6 +16,8 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case transcodeTimeout(title: String, seconds: Int)
     case videoUnavailable(url: String, reason: String)
     case overDurationCap(url: String, minutes: Int)
+    case emptyTitle
+    case noURLs
 
     public var description: String {
         switch self {
@@ -53,6 +55,10 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
             return "Could not get \(url): \(reason)"
         case .overDurationCap(let url, let minutes):
             return "\(url) is longer than the \(minutes)-minute limit. Use --max-minutes to allow it."
+        case .emptyTitle:
+            return "Playlist title can't be empty."
+        case .noURLs:
+            return "Give at least one YouTube URL."
         }
     }
 }

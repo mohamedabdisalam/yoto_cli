@@ -2,6 +2,7 @@ import Foundation
 @testable import SpoolKit
 
 /// Returns stubbed results for matching invocations and records every call. Thread-safe.
+/// The first stub whose executable and `matching` predicate fit wins.
 final class FakeProcessRunner: ProcessRunner, @unchecked Sendable {
     struct Call: Equatable {
         var executable: String
@@ -11,7 +12,7 @@ final class FakeProcessRunner: ProcessRunner, @unchecked Sendable {
     private struct Stub {
         var executable: String
         var matching: @Sendable ([String]) -> Bool
-        var result: Result<ProcessResult, any Error>
+        var handler: @Sendable ([String]) async throws -> ProcessResult
     }
 
     private let lock = NSLock()
@@ -27,7 +28,7 @@ final class FakeProcessRunner: ProcessRunner, @unchecked Sendable {
         matching: @escaping @Sendable ([String]) -> Bool = { _ in true },
         result: ProcessResult
     ) {
-        lock.withLock { stubs.append(Stub(executable: executable, matching: matching, result: .success(result))) }
+        stub(executable, matching: matching) { _ in result }
     }
 
     func stub(
@@ -35,17 +36,24 @@ final class FakeProcessRunner: ProcessRunner, @unchecked Sendable {
         matching: @escaping @Sendable ([String]) -> Bool = { _ in true },
         throwing error: any Error
     ) {
-        lock.withLock { stubs.append(Stub(executable: executable, matching: matching, result: .failure(error))) }
+        stub(executable, matching: matching) { _ in throw error }
+    }
+
+    /// Runs `handler` with the arguments, e.g. to create output files or suspend at a known point.
+    func stub(
+        _ executable: String,
+        matching: @escaping @Sendable ([String]) -> Bool = { _ in true },
+        handler: @escaping @Sendable ([String]) async throws -> ProcessResult
+    ) {
+        lock.withLock { stubs.append(Stub(executable: executable, matching: matching, handler: handler)) }
     }
 
     func run(_ executable: String, _ arguments: [String]) async throws -> ProcessResult {
-        let result: Result<ProcessResult, any Error> = lock.withLock {
+        let handler = lock.withLock {
             recorded.append(Call(executable: executable, arguments: arguments))
-            if let stub = stubs.first(where: { $0.executable == executable && $0.matching(arguments) }) {
-                return stub.result
-            }
-            return .failure(SpoolError.toolMissing(executable))
+            return stubs.first(where: { $0.executable == executable && $0.matching(arguments) })?.handler
         }
-        return try result.get()
+        guard let handler else { throw SpoolError.toolMissing(executable) }
+        return try await handler(arguments)
     }
 }
