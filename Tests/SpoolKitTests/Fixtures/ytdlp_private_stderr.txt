@@ -1,0 +1,2 @@
+WARNING: [youtube] abc123: Some formats are possibly damaged
+ERROR: [youtube] abc123: Private video. Sign in if you've been granted access to this video

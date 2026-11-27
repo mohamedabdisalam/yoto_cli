@@ -14,6 +14,8 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case missingRefreshToken
     case http(status: Int, body: String)
     case transcodeTimeout(title: String, seconds: Int)
+    case videoUnavailable(url: String, reason: String)
+    case overDurationCap(url: String, minutes: Int)
 
     public var description: String {
         switch self {
@@ -47,6 +49,10 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
             return "HTTP \(status): \(body)"
         case .transcodeTimeout(let title, let seconds):
             return "Yoto is still transcoding \(title) after \(seconds)s."
+        case .videoUnavailable(let url, let reason):
+            return "Could not get \(url): \(reason)"
+        case .overDurationCap(let url, let minutes):
+            return "\(url) is longer than the \(minutes)-minute limit. Use --max-minutes to allow it."
         }
     }
 }
