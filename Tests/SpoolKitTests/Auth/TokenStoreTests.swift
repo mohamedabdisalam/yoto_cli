@@ -23,6 +23,15 @@ private struct ThrowingStore: TokenStore {
     func delete() throws { throw SpoolError.keychain(-1) }
 }
 
+private final class SaveFailingStore: TokenStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: TokenSet?
+    init(_ initial: TokenSet?) { value = initial }
+    func load() throws -> TokenSet? { lock.withLock { value } }
+    func save(_ tokens: TokenSet) throws { throw SpoolError.keychain(-1) }
+    func delete() throws { lock.withLock { value = nil } }
+}
+
 private final class MemoryStore: TokenStore, @unchecked Sendable {
     private let lock = NSLock()
     private var value: TokenSet?
@@ -69,6 +78,8 @@ private let sample = TokenSet(accessToken: "a", refreshToken: "r",
         let updated = TokenSet(accessToken: "a2", refreshToken: "r2", expiresAt: sample.expiresAt)
         try store.save(updated)
         #expect(try store.load() == updated)
+        let attrs2 = try FileManager.default.attributesOfItem(atPath: url.path)
+        #expect(attrs2[.posixPermissions] as? Int == 0o600)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
         #expect(leftovers == ["tokens.json"])
         try store.delete()
@@ -104,5 +115,23 @@ private let sample = TokenSet(accessToken: "a", refreshToken: "r",
         try FallbackTokenStore(primary: primary, fallback: fallback).delete()
         #expect(try primary.load() == nil)
         #expect(try fallback.load() == nil)
+    }
+
+    @Test func failedPrimarySaveLeavesOnlyNewTokensVisible() throws {
+        let old = TokenSet(accessToken: "old", refreshToken: "old", expiresAt: sample.expiresAt)
+        let primary = SaveFailingStore(old)
+        let fallback = MemoryStore()
+        let store = FallbackTokenStore(primary: primary, fallback: fallback)
+        try store.save(sample)
+        #expect(try store.load() == sample)
+        #expect(try primary.load() == nil)
+    }
+
+    @Test func primarySaveSuccessClearsFallback() throws {
+        let primary = MemoryStore(), fallback = MemoryStore()
+        try fallback.save(TokenSet(accessToken: "old", refreshToken: "old", expiresAt: sample.expiresAt))
+        try FallbackTokenStore(primary: primary, fallback: fallback).save(sample)
+        #expect(try fallback.load() == nil)
+        #expect(try primary.load() == sample)
     }
 }

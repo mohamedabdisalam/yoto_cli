@@ -14,6 +14,7 @@ enum AtomicFile {
         let dir = url.deletingLastPathComponent()
         try fm.createDirectory(at: dir, withIntermediateDirectories: true,
                                attributes: [.posixPermissions: 0o700])
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
         let tmp = dir.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
         guard fm.createFile(atPath: tmp.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
             throw CocoaError(.fileWriteUnknown)
@@ -121,8 +122,13 @@ public struct FallbackTokenStore: TokenStore {
     }
 
     public func save(_ tokens: TokenSet) throws {
-        do { try primary.save(tokens) }
-        catch { try fallback.save(tokens) }
+        do {
+            try primary.save(tokens)
+            try? fallback.delete()
+        } catch {
+            try? primary.delete()
+            try fallback.save(tokens)
+        }
     }
 
     /// Deletes from both stores so logout really logs out; rethrows if either failed.
