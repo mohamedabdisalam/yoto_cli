@@ -9,6 +9,9 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case badToken
     case missingClientID
     case keychain(Int32)
+    case notSignedIn
+    case sessionExpired
+    case http(status: Int, body: String)
 
     public var description: String {
         switch self {
@@ -32,6 +35,12 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
             return "No Yoto client ID. Run `spool auth login` or set SPOOL_CLIENT_ID."
         case .keychain(let status):
             return "Keychain error (OSStatus \(status))."
+        case .notSignedIn:
+            return "Not signed in, run `spool auth login`."
+        case .sessionExpired:
+            return "Session expired, run `spool auth login`."
+        case .http(let status, let body):
+            return "HTTP \(status): \(body)"
         }
     }
 }
