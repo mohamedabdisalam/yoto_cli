@@ -1,0 +1,29 @@
+{
+  "title": "Bedtime Stories",
+  "content": {
+    "chapters": [
+      {
+        "key": "01", "title": "First", "overlayLabel": "1",
+        "tracks": [
+          { "key": "01", "title": "First", "trackUrl": "yoto:#abc", "duration": 60, "fileSize": 1048576,
+            "channels": "stereo", "format": "aac", "type": "audio", "overlayLabel": "1",
+            "display": { "icon16x16": "yoto:#aUm9i3ex3qqAMYBv-i-O-pYMKuMJGICtR3Vhf289u2Q" } }
+        ],
+        "display": { "icon16x16": "yoto:#aUm9i3ex3qqAMYBv-i-O-pYMKuMJGICtR3Vhf289u2Q" }
+      },
+      {
+        "key": "02", "title": "Second", "overlayLabel": "2",
+        "tracks": [
+          { "key": "02", "title": "Second", "trackUrl": "yoto:#def", "duration": 90, "fileSize": 524288,
+            "channels": "mono", "format": "aac", "type": "audio", "overlayLabel": "2",
+            "display": { "icon16x16": "yoto:#aUm9i3ex3qqAMYBv-i-O-pYMKuMJGICtR3Vhf289u2Q" } }
+        ],
+        "display": { "icon16x16": "yoto:#aUm9i3ex3qqAMYBv-i-O-pYMKuMJGICtR3Vhf289u2Q" }
+      }
+    ]
+  },
+  "metadata": {
+    "media": { "duration": 150, "fileSize": 1572864, "readableFileSize": 1.5 },
+    "cover": { "imageL": "https://example.com/cover.jpg" }
+  }
+}
