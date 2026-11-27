@@ -11,6 +11,7 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case keychain(Int32)
     case notSignedIn
     case sessionExpired
+    case missingRefreshToken
     case http(status: Int, body: String)
 
     public var description: String {
@@ -39,6 +40,8 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
             return "Not signed in, run `spool auth login`."
         case .sessionExpired:
             return "Session expired, run `spool auth login`."
+        case .missingRefreshToken:
+            return "Sign-in response did not include a refresh token; run `spool auth login` again."
         case .http(let status, let body):
             return "HTTP \(status): \(body)"
         }

@@ -10,6 +10,15 @@ public actor TokenManager {
     private let store: any TokenStore
     private let now: @Sendable () -> Date
     private var refreshTask: Task<TokenSet, Error>?
+    /// Bumped by `signOut()` and `exchange()`. A refresh started under an older
+    /// generation must not write its result over what they stored.
+    private var generation = 0
+    /// Callers currently awaiting `refreshTask`. Lets tests release a gated HTTP
+    /// fake only once every concurrent caller has joined.
+    private(set) var refreshWaiters = 0
+
+    /// Thrown inside a refresh whose generation was superseded; never escapes the actor.
+    private struct Superseded: Error {}
 
     public init(config: AuthConfig, http: any HTTPClient, store: any TokenStore,
                 now: @Sendable @escaping () -> Date = Date.init) {
@@ -27,24 +36,36 @@ public actor TokenManager {
             ("code", code),
             ("redirect_uri", AuthConfig.redirectURI),
         ], fallbackRefreshToken: nil)
+        supersedeRefresh()
         try store.save(tokens)
         return tokens
     }
 
     public func validAccessToken() async throws -> String {
-        if let task = refreshTask {
-            return try await task.value.accessToken
+        while true {
+            let task: Task<TokenSet, Error>
+            if let inFlight = refreshTask {
+                task = inFlight
+            } else {
+                guard let current = try store.load() else { throw SpoolError.notSignedIn }
+                if !current.isExpired(now: now()) { return current.accessToken }
+                // The task inherits actor isolation, so it cannot start before `refreshTask` is set.
+                let gen = generation
+                task = Task { try await self.refresh(current, generation: gen) }
+                refreshTask = task
+            }
+            refreshWaiters += 1
+            defer { refreshWaiters -= 1 }
+            do {
+                return try await task.value.accessToken
+            } catch is Superseded {
+                continue // sign-out or a new sign-in happened meanwhile; re-read the store
+            }
         }
-        guard let current = try store.load() else { throw SpoolError.notSignedIn }
-        if !current.isExpired(now: now()) { return current.accessToken }
-
-        // The task inherits actor isolation, so it cannot start before `refreshTask` is set.
-        let task = Task { try await self.refresh(current) }
-        refreshTask = task
-        return try await task.value.accessToken
     }
 
     public func signOut() throws {
+        supersedeRefresh()
         try store.delete()
     }
 
@@ -52,14 +73,20 @@ public actor TokenManager {
         try store.load()
     }
 
+    private func supersedeRefresh() {
+        generation += 1
+        refreshTask = nil
+    }
+
     /// Runs as the body of `refreshTask`; clears the slot on the actor before completing.
-    private func refresh(_ current: TokenSet) async throws -> TokenSet {
-        defer { refreshTask = nil }
+    private func refresh(_ current: TokenSet, generation gen: Int) async throws -> TokenSet {
+        defer { if generation == gen { refreshTask = nil } }
         let tokens = try await requestTokens([
             ("grant_type", "refresh_token"),
             ("client_id", config.clientID),
             ("refresh_token", current.refreshToken),
         ], fallbackRefreshToken: current.refreshToken)
+        guard generation == gen else { throw Superseded() }
         try store.save(tokens)
         return tokens
     }
@@ -93,7 +120,7 @@ public actor TokenManager {
         }
         let decoded = try JSONDecoder().decode(TokenResponse.self, from: response.body)
         guard let refreshToken = decoded.refresh_token ?? fallbackRefreshToken else {
-            throw SpoolError.badToken
+            throw SpoolError.missingRefreshToken
         }
         return try TokenSet(accessToken: decoded.access_token, refreshToken: refreshToken)
     }

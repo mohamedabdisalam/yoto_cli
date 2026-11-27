@@ -43,7 +43,8 @@ private final class RecordingStore: TokenStore, @unchecked Sendable {
     private var value: TokenSet?
     private let log: EventLog?
     private let failSave: Bool
-    private(set) var saves = 0
+    private var saveCount = 0
+    var saves: Int { lock.withLock { saveCount } }
     init(_ initial: TokenSet?, log: EventLog? = nil, failSave: Bool = false) {
         value = initial; self.log = log; self.failSave = failSave
     }
@@ -51,20 +52,80 @@ private final class RecordingStore: TokenStore, @unchecked Sendable {
     func save(_ tokens: TokenSet) throws {
         log?.append("save")
         if failSave { throw SpoolError.keychain(-1) }
-        lock.withLock { value = tokens; saves += 1 }
+        lock.withLock { value = tokens; saveCount += 1 }
     }
     func delete() throws { lock.withLock { value = nil } }
 }
 
-/// Wraps FakeHTTPClient: logs each send and delays the response so concurrent callers overlap.
-private struct SlowHTTPClient: HTTPClient {
+/// Wraps FakeHTTPClient and logs each send.
+private struct LoggingHTTPClient: HTTPClient {
     let inner: FakeHTTPClient
-    var log: EventLog? = nil
-    var delay: Duration = .milliseconds(100)
+    let log: EventLog
     func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        log?.append("http")
-        try await Task.sleep(for: delay)
+        log.append("http")
         return try await inner.send(request)
+    }
+}
+
+/// Wraps FakeHTTPClient. The first `blocking` sends take their response from `inner`
+/// immediately (so queue order is send order) but are held until `release()`.
+private final class GatedHTTPClient: HTTPClient, @unchecked Sendable {
+    let inner: FakeHTTPClient
+    private let lock = NSLock()
+    private var blocking: Int
+    private var released = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var heldCount = 0
+
+    init(inner: FakeHTTPClient, blocking: Int = 1) { self.inner = inner; self.blocking = blocking }
+
+    var held: Int { lock.withLock { heldCount } }
+
+    func release() {
+        let conts = lock.withLock { released = true; defer { waiting = [] }; return waiting }
+        conts.forEach { $0.resume() }
+    }
+
+    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        let response = try await inner.send(request)
+        let mustWait = lock.withLock {
+            guard blocking > 0, !released else { return false }
+            blocking -= 1
+            return true
+        }
+        if mustWait {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                let resumeNow = lock.withLock {
+                    heldCount += 1
+                    if released { return true }
+                    waiting.append(c)
+                    return false
+                }
+                if resumeNow { c.resume() }
+            }
+        }
+        return response
+    }
+}
+
+private func waitUntil(_ condition: @Sendable () async -> Bool) async throws {
+    while await !condition() { try await Task.sleep(for: .milliseconds(1)) }
+}
+
+/// Starts `count` concurrent callers, releases the gate once all have joined the refresh, collects results.
+private func runGated(_ m: TokenManager, gate: GatedHTTPClient,
+                      count: Int) async throws -> [Result<String, Error>] {
+    try await withThrowingTaskGroup(of: Result<String, Error>.self) { group in
+        for _ in 0..<count {
+            group.addTask {
+                do { return .success(try await m.validAccessToken()) } catch { return .failure(error) }
+            }
+        }
+        try await waitUntil { await m.refreshWaiters == count }
+        gate.release()
+        var results: [Result<String, Error>] = []
+        for try await r in group { results.append(r) }
+        return results
     }
 }
 
@@ -78,19 +139,6 @@ private let fixtureAccessToken = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiO
 
 private func manager(http: any HTTPClient, store: any TokenStore) -> TokenManager {
     TokenManager(config: config, http: http, store: store, now: { now })
-}
-
-private func runConcurrently(_ m: TokenManager, count: Int) async -> [Result<String, Error>] {
-    await withTaskGroup(of: Result<String, Error>.self) { group in
-        for _ in 0..<count {
-            group.addTask {
-                do { return .success(try await m.validAccessToken()) } catch { return .failure(error) }
-            }
-        }
-        var results: [Result<String, Error>] = []
-        for await r in group { results.append(r) }
-        return results
-    }
 }
 
 @Suite struct TokenManagerTests {
@@ -157,16 +205,10 @@ private func runConcurrently(_ m: TokenManager, count: Int) async -> [Result<Str
         let fake = FakeHTTPClient()
         fake.enqueue(status: 200, json: try fixture("token_ok"))
         let store = RecordingStore(expired)
-        let m = manager(http: SlowHTTPClient(inner: fake), store: store)
-        let tokens = try await withThrowingTaskGroup(of: String.self) { group in
-            for _ in 0..<10 { group.addTask { try await m.validAccessToken() } }
-            var out: [String] = []
-            for try await t in group { out.append(t) }
-            return out
-        }
+        let gate = GatedHTTPClient(inner: fake)
+        let results = try await runGated(manager(http: gate, store: store), gate: gate, count: 10)
         #expect(fake.requests.count == 1)
-        #expect(tokens.count == 10)
-        #expect(tokens.allSatisfy { $0 == fixtureAccessToken })
+        #expect(try results.map { try $0.get() } == Array(repeating: fixtureAccessToken, count: 10))
         #expect(store.saves == 1)
     }
 
@@ -174,7 +216,7 @@ private func runConcurrently(_ m: TokenManager, count: Int) async -> [Result<Str
         let log = EventLog()
         let fake = FakeHTTPClient()
         fake.enqueue(status: 200, json: try fixture("token_ok"))
-        let m = manager(http: SlowHTTPClient(inner: fake, log: log, delay: .milliseconds(1)),
+        let m = manager(http: LoggingHTTPClient(inner: fake, log: log),
                         store: RecordingStore(expired, log: log))
         _ = try await m.validAccessToken()
         log.append("resumed")
@@ -186,8 +228,8 @@ private func runConcurrently(_ m: TokenManager, count: Int) async -> [Result<Str
         let fake = FakeHTTPClient()
         fake.enqueue(status: status, json: try fixture("token_invalid_grant"))
         let store = RecordingStore(expired)
-        let m = manager(http: SlowHTTPClient(inner: fake), store: store)
-        let results = await runConcurrently(m, count: 5)
+        let gate = GatedHTTPClient(inner: fake)
+        let results = try await runGated(manager(http: gate, store: store), gate: gate, count: 5)
         #expect(fake.requests.count == 1)
         for r in results {
             #expect(throws: SpoolError.sessionExpired) { try r.get() }
@@ -220,11 +262,56 @@ private func runConcurrently(_ m: TokenManager, count: Int) async -> [Result<Str
     @Test func saveFailureIsSurfacedNotUnsavedToken() async throws {
         let fake = FakeHTTPClient()
         fake.enqueue(status: 200, json: try fixture("token_ok"))
-        let m = manager(http: SlowHTTPClient(inner: fake), store: RecordingStore(expired, failSave: true))
-        let results = await runConcurrently(m, count: 3)
+        let gate = GatedHTTPClient(inner: fake)
+        let m = manager(http: gate, store: RecordingStore(expired, failSave: true))
+        let results = try await runGated(m, gate: gate, count: 3)
         for r in results {
             #expect(throws: SpoolError.keychain(-1)) { try r.get() }
         }
+    }
+
+    @Test func signOutDuringRefreshStaysSignedOut() async throws {
+        let fake = FakeHTTPClient()
+        fake.enqueue(status: 200, json: try fixture("token_ok"))
+        let store = RecordingStore(expired)
+        let gate = GatedHTTPClient(inner: fake)
+        let m = manager(http: gate, store: store)
+        let caller = Task { try await m.validAccessToken() }
+        try await waitUntil { gate.held == 1 }
+        try await m.signOut()
+        gate.release()
+        await #expect(throws: SpoolError.notSignedIn) { try await caller.value }
+        #expect(try await m.status() == nil)
+        #expect(store.saves == 0)
+    }
+
+    @Test func exchangeDuringRefreshWins() async throws {
+        let stale = jwt(exp: 1_950_000_000)
+        let fake = FakeHTTPClient()
+        fake.enqueue(status: 200, json: #"{"access_token": "\#(stale)", "refresh_token": "stale-refresh"}"#)
+        fake.enqueue(status: 200, json: try fixture("token_ok"))
+        let store = RecordingStore(expired)
+        let gate = GatedHTTPClient(inner: fake)
+        let m = manager(http: gate, store: store)
+        let caller = Task { try await m.validAccessToken() }
+        try await waitUntil { gate.held == 1 }
+        let exchanged = try await m.exchange(code: "c", pkce: PKCE(verifier: "v"))
+        gate.release()
+        #expect(try await caller.value == fixtureAccessToken)
+        #expect(try store.load() == exchanged)
+        #expect(exchanged.refreshToken == "new-refresh")
+        #expect(store.saves == 1)
+        #expect(fake.requests.count == 2)
+    }
+
+    @Test func exchangeWithoutRefreshTokenThrowsClearError() async throws {
+        let http = FakeHTTPClient()
+        http.enqueue(status: 200, json: #"{"access_token": "\#(jwt(exp: 1_900_000_000))"}"#)
+        let store = RecordingStore(nil)
+        await #expect(throws: SpoolError.missingRefreshToken) {
+            try await manager(http: http, store: store).exchange(code: "c", pkce: PKCE(verifier: "v"))
+        }
+        #expect(try store.load() == nil)
     }
 
     @Test func noStoredTokens() async throws {
