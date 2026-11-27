@@ -30,7 +30,7 @@ private func tempDir() throws -> URL {
         #expect(info == VideoInfo(
             url: watch, id: "dQw4w9WgXcQ", title: "Bedtime Story: The Sleepy Owl", durationSeconds: 213,
             thumbnailURL: URL(string: "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg")))
-        #expect(runner.calls.last?.arguments == ["--dump-single-json", "--no-playlist", "--no-warnings", watch])
+        #expect(runner.calls.last?.arguments == ["--dump-single-json", "--no-playlist", "--no-warnings", "--", watch])
     }
 
     @Test func missingDurationIsUnavailable() async throws {
@@ -82,7 +82,7 @@ private func tempDir() throws -> URL {
         #expect(out == file)
         #expect(runner.calls.last?.arguments == [
             "--no-playlist", "-f", "bestaudio", "-x", "--audio-format", "m4a",
-            "-o", dir.path + "/%(id)s.%(ext)s", watch,
+            "-o", dir.path + "/%(id)s.%(ext)s", "--", watch,
         ])
     }
 
@@ -131,5 +131,28 @@ private func tempDir() throws -> URL {
         var none = sample()
         none.thumbnailURL = nil
         #expect(try await dl.thumbnail(none, http: FakeHTTPClient()) == nil)
+    }
+
+    @Test(arguments: ["--exec=touch /tmp/x", "-f", "ftp://x/y", "file:///etc/passwd", "youtube.com/watch"])
+    func nonHTTPURLsRejectedWithoutSpawning(url: String) async throws {
+        let runner = FakeProcessRunner()
+        let dl = YouTubeDownloader(runner: runner)
+        await #expect(throws: SpoolError.videoUnavailable(url: url, reason: "Not an http(s) URL")) {
+            try await dl.info(for: url)
+        }
+        var bad = sample()
+        bad.url = url
+        await #expect(throws: SpoolError.videoUnavailable(url: url, reason: "Not an http(s) URL")) {
+            try await dl.downloadAudio(bad, to: FileManager.default.temporaryDirectory)
+        }
+        #expect(runner.calls.isEmpty)
+    }
+
+    @Test func uppercaseSchemeAccepted() async throws {
+        let runner = FakeProcessRunner()
+        runner.stub("yt-dlp", result: ProcessResult(exitCode: 0, stdout: try fixtureData("ytdlp_info", "json")))
+        let url = "HTTPS://www.youtube.com/watch?v=abc"
+        let info = try await YouTubeDownloader(runner: runner).info(for: url)
+        #expect(info.url == url)
     }
 }

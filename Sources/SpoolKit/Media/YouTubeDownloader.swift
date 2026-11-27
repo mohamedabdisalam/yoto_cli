@@ -18,8 +18,9 @@ public struct YouTubeDownloader: Sendable {
     }
 
     public func info(for url: String) async throws -> VideoInfo {
+        try Self.requireHTTP(url)
         let result = try await runner.run(
-            "yt-dlp", ["--dump-single-json", "--no-playlist", "--no-warnings", url])
+            "yt-dlp", ["--dump-single-json", "--no-playlist", "--no-warnings", "--", url])
         try Self.requireSuccess(result, url: url)
         let dump: Dump
         do {
@@ -37,9 +38,10 @@ public struct YouTubeDownloader: Sendable {
     }
 
     public func downloadAudio(_ info: VideoInfo, to dir: URL) async throws -> URL {
+        try Self.requireHTTP(info.url)
         let result = try await runner.run("yt-dlp", [
             "--no-playlist", "-f", "bestaudio", "-x", "--audio-format", "m4a",
-            "-o", dir.appendingPathComponent("%(id)s.%(ext)s").path, info.url,
+            "-o", dir.appendingPathComponent("%(id)s.%(ext)s").path, "--", info.url,
         ])
         try Self.requireSuccess(result, url: info.url)
         let file = dir.appendingPathComponent("\(info.id).m4a")
@@ -58,6 +60,14 @@ public struct YouTubeDownloader: Sendable {
         let raw = response.header("Content-Type") ?? ""
         let type = raw.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
         return (response.body, type.isEmpty ? "image/jpeg" : type)
+    }
+
+    /// Rejects anything that is not an absolute http(s) URL, so input can never be parsed as an option.
+    private static func requireHTTP(_ url: String) throws {
+        guard let parts = URLComponents(string: url),
+              let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = parts.host, !host.isEmpty
+        else { throw SpoolError.videoUnavailable(url: url, reason: "Not an http(s) URL") }
     }
 
     private static func requireSuccess(_ result: ProcessResult, url: String) throws {
