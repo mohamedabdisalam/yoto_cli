@@ -24,6 +24,11 @@ public struct HTTPResponse: Sendable {
         self.headers = headers
         self.body = body
     }
+
+    /// Case-insensitive header lookup.
+    public func header(_ name: String) -> String? {
+        headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+    }
 }
 
 public protocol HTTPClient: Sendable {
@@ -32,7 +37,14 @@ public protocol HTTPClient: Sendable {
 
 /// Live client backed by `URLSession`. Not unit tested; exercised only by live tests.
 public struct URLSessionHTTPClient: HTTPClient {
-    public init() {}
+    private let session: URLSession
+
+    /// `timeout` is the per-request timeout; long audio uploads need more than the 60 s default.
+    public init(timeout: TimeInterval = 300) {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = timeout
+        session = URLSession(configuration: config)
+    }
 
     public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         var urlRequest = URLRequest(url: request.url)
@@ -41,7 +53,7 @@ public struct URLSessionHTTPClient: HTTPClient {
         for (name, value) in request.headers {
             urlRequest.setValue(value, forHTTPHeaderField: name)
         }
-        let (data, response) = try await URLSession.shared.data(for: urlRequest)
+        let (data, response) = try await session.data(for: urlRequest)
         let http = response as? HTTPURLResponse
         var headers: [String: String] = [:]
         for (key, value) in http?.allHeaderFields ?? [:] {

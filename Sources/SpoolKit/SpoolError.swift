@@ -13,6 +13,7 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case sessionExpired
     case missingRefreshToken
     case http(status: Int, body: String)
+    case transcodeTimeout(title: String, seconds: Int)
 
     public var description: String {
         switch self {
@@ -44,6 +45,8 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
             return "Sign-in response did not include a refresh token; run `spool auth login` again."
         case .http(let status, let body):
             return "HTTP \(status): \(body)"
+        case .transcodeTimeout(let title, let seconds):
+            return "Yoto is still transcoding \(title) after \(seconds)s."
         }
     }
 }
