@@ -1,0 +1,108 @@
+import Testing
+import Foundation
+@testable import SpoolKit
+
+private func b64url(_ s: String) -> String {
+    Data(s.utf8).base64EncodedString()
+        .replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_")
+        .replacingOccurrences(of: "=", with: "")
+}
+
+private func jwt(_ payload: String) -> String { "h.\(b64url(payload)).sig" }
+
+private func tempDir() throws -> URL {
+    let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+    return d
+}
+
+private struct ThrowingStore: TokenStore {
+    func load() throws -> TokenSet? { throw SpoolError.keychain(-1) }
+    func save(_ tokens: TokenSet) throws { throw SpoolError.keychain(-1) }
+    func delete() throws { throw SpoolError.keychain(-1) }
+}
+
+private final class MemoryStore: TokenStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: TokenSet?
+    var saves = 0
+    func load() throws -> TokenSet? { lock.withLock { value } }
+    func save(_ tokens: TokenSet) throws { lock.withLock { value = tokens; saves += 1 } }
+    func delete() throws { lock.withLock { value = nil } }
+}
+
+private let sample = TokenSet(accessToken: "a", refreshToken: "r",
+                              expiresAt: Date(timeIntervalSince1970: 1900000000))
+
+@Suite struct TokenStoreTests {
+    @Test func tokenSetReadsJWTExp() throws {
+        let t = try TokenSet(accessToken: jwt(#"{"exp":1900000000}"#), refreshToken: "r")
+        #expect(t.expiresAt == Date(timeIntervalSince1970: 1900000000))
+        #expect(throws: SpoolError.badToken) { try TokenSet(accessToken: "garbage", refreshToken: "r") }
+    }
+
+    @Test func tokenSetAcceptsUnpaddedAndFloatExp() throws {
+        let t = try TokenSet(accessToken: jwt(#"{"exp":1900000000.5}"#), refreshToken: "r")
+        #expect(t.expiresAt == Date(timeIntervalSince1970: 1900000000.5))
+        #expect(throws: SpoolError.badToken) { try TokenSet(accessToken: jwt("{}"), refreshToken: "r") }
+    }
+
+    @Test func isExpiredHonoursLeeway() {
+        let now = Date(timeIntervalSince1970: 1000)
+        #expect(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: now.addingTimeInterval(30)).isExpired(now: now))
+        #expect(!TokenSet(accessToken: "a", refreshToken: "r", expiresAt: now.addingTimeInterval(120)).isExpired(now: now))
+    }
+
+    @Test func fileStoreRoundTripsAndIs0600() throws {
+        let dir = try tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("sub/tokens.json")
+        let store = FileTokenStore(url: url)
+        #expect(try store.load() == nil)
+        try store.save(sample)
+        #expect(try store.load() == sample)
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        #expect(attrs[.posixPermissions] as? Int == 0o600)
+        let dirAttrs = try FileManager.default.attributesOfItem(atPath: url.deletingLastPathComponent().path)
+        #expect(dirAttrs[.posixPermissions] as? Int == 0o700)
+        let updated = TokenSet(accessToken: "a2", refreshToken: "r2", expiresAt: sample.expiresAt)
+        try store.save(updated)
+        #expect(try store.load() == updated)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
+        #expect(leftovers == ["tokens.json"])
+        try store.delete()
+        #expect(try store.load() == nil)
+        try store.delete()
+    }
+
+    @Test func fallbackStoreUsesFallbackWhenPrimaryThrows() throws {
+        let fallback = MemoryStore()
+        let store = FallbackTokenStore(primary: ThrowingStore(), fallback: fallback)
+        try store.save(sample)
+        #expect(try store.load() == sample)
+        #expect(fallback.saves == 1)
+    }
+
+    @Test func fallbackStorePrefersPrimaryAndSkipsFallbackWrite() throws {
+        let primary = MemoryStore(), fallback = MemoryStore()
+        let store = FallbackTokenStore(primary: primary, fallback: fallback)
+        try store.save(sample)
+        #expect(try store.load() == sample)
+        #expect(fallback.saves == 0)
+    }
+
+    @Test func fallbackStoreLoadsFallbackWhenPrimaryEmpty() throws {
+        let primary = MemoryStore(), fallback = MemoryStore()
+        try fallback.save(sample)
+        #expect(try FallbackTokenStore(primary: primary, fallback: fallback).load() == sample)
+    }
+
+    @Test func fallbackDeleteClearsBoth() throws {
+        let primary = MemoryStore(), fallback = MemoryStore()
+        try primary.save(sample); try fallback.save(sample)
+        try FallbackTokenStore(primary: primary, fallback: fallback).delete()
+        #expect(try primary.load() == nil)
+        #expect(try fallback.load() == nil)
+    }
+}

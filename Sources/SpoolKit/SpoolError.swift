@@ -6,6 +6,9 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case authBadCallback
     case portInUse(UInt16)
     case authTimeout
+    case badToken
+    case missingClientID
+    case keychain(Int32)
 
     public var description: String {
         switch self {
@@ -23,6 +26,12 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
             return "Port \(port) is in use; close the other program and retry."
         case .authTimeout:
             return "Timed out waiting for sign-in to finish in the browser."
+        case .badToken:
+            return "The access token could not be read."
+        case .missingClientID:
+            return "No Yoto client ID. Run `spool auth login` or set SPOOL_CLIENT_ID."
+        case .keychain(let status):
+            return "Keychain error (OSStatus \(status))."
         }
     }
 }
