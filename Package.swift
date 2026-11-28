@@ -13,17 +13,29 @@ let package = Package(
     ],
     targets: [
         .target(name: "SpoolKit"),
-        .executableTarget(
-            name: "spool",
+        .target(
+            name: "SpoolCLI",
             dependencies: [
                 "SpoolKit",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
+        .executableTarget(
+            name: "spool",
+            dependencies: ["SpoolCLI"]
+        ),
         .testTarget(
             name: "SpoolKitTests",
             dependencies: ["SpoolKit"],
             resources: [.copy("Fixtures")]
+        ),
+        .testTarget(
+            name: "SpoolCLITests",
+            dependencies: [
+                "SpoolCLI",
+                "SpoolKit",
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ]
         ),
     ],
     swiftLanguageModes: [.v6]
