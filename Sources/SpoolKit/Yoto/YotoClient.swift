@@ -118,7 +118,8 @@ public struct YotoClient: Sendable {
         return try JSONDecoder().decode(MineResponse.self, from: data).cards
     }
 
-    public func deleteContent(cardId: String) async throws {
+    /// Only for the live test's cleanup; not part of the public API.
+    func deleteContent(cardId: String) async throws {
         _ = try await call("DELETE", "/content/\(Self.encodePath(cardId))")
     }
 
@@ -137,7 +138,7 @@ public struct YotoClient: Sendable {
 
     private static func check(_ response: HTTPResponse) throws {
         guard (200..<300).contains(response.status) else {
-            throw SpoolError.http(status: response.status, body: String(decoding: response.body, as: UTF8.self))
+            throw SpoolError.http(status: response.status, body: HTTPErrorBody.summary(response.body))
         }
     }
 

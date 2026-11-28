@@ -145,7 +145,7 @@ private let bearer = "Bearer t"
     @Test func delete404MapsToError() async throws {
         let http = FakeHTTPClient()
         http.enqueue(status: 404, json: #"{"error":"not found"}"#)
-        await #expect(throws: SpoolError.http(status: 404, body: #"{"error":"not found"}"#)) {
+        await #expect(throws: SpoolError.http(status: 404, body: "not found")) {
             try await make(http).deleteContent(cardId: "nope")
         }
     }

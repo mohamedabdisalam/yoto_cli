@@ -26,7 +26,7 @@ struct Add: AsyncParsableCommand {
         do {
             let env = LiveEnvironment.make()
             TempSweeper.sweep(env.paths.temp, olderThan: 24 * 3600, now: Date())
-            let pipeline = try env.addPipeline()
+            let pipeline = env.addPipeline()
             let printer = EventPrinter(title: title.trimmingCharacters(in: .whitespacesAndNewlines))
             let options = AddOptions(urls: urls, title: title, dryRun: dryRun, maxMinutes: maxMinutes)
             for try await event in pipeline.run(options) {

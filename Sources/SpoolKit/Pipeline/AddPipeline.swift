@@ -18,14 +18,20 @@ public struct AddOptions: Sendable {
 /// download, upload and transcode each video in turn, then add a cover and create the card.
 public struct AddPipeline: Sendable {
     private let downloader: YouTubeDownloader
-    private let yoto: YotoClient
+    private let makeYoto: @Sendable () throws -> YotoClient
     private let http: HTTPClient
     private let tempRoot: URL
 
     /// `http` fetches thumbnails; each run works in its own `tempRoot/<UUID>` directory.
     public init(downloader: YouTubeDownloader, yoto: YotoClient, http: HTTPClient, tempRoot: URL) {
+        self.init(downloader: downloader, http: http, tempRoot: tempRoot, yoto: { yoto })
+    }
+
+    /// `yoto` is only called for a real run, so a dry run needs no client ID or sign-in.
+    public init(downloader: YouTubeDownloader, http: HTTPClient, tempRoot: URL,
+                yoto: @Sendable @escaping () throws -> YotoClient) {
         self.downloader = downloader
-        self.yoto = yoto
+        self.makeYoto = yoto
         self.http = http
         self.tempRoot = tempRoot
     }
@@ -51,6 +57,8 @@ public struct AddPipeline: Sendable {
         var seen = Set<String>()
         let urls = options.urls.filter { seen.insert($0).inserted }
         guard !urls.isEmpty else { throw SpoolError.noURLs }
+        // Built before any video work so a real run without sign-in fails fast; never for a dry run.
+        let yoto: YotoClient? = options.dryRun ? nil : try makeYoto()
 
         var videos: [VideoInfo] = []
         for url in urls {
@@ -62,7 +70,7 @@ public struct AddPipeline: Sendable {
         for info in videos {
             try DurationCap.check(info, maxMinutes: options.maxMinutes)
         }
-        if options.dryRun {
+        guard let yoto else {
             emit(.dryRunPlan(title: title, videos: videos))
             return
         }
@@ -76,28 +84,52 @@ public struct AddPipeline: Sendable {
         for info in videos {
             try Task.checkCancellation()
             emit(.downloading(title: info.title))
-            let file = try await downloader.downloadAudio(info, to: dir)
+            let file = try await step("Downloading", info.title) {
+                try await downloader.downloadAudio(info, to: dir)
+            }
             emit(.uploading(title: info.title))
-            let upload = try await yoto.requestUploadURL()
-            if let target = upload.uploadURL {
-                try await yoto.putAudio(file, to: target, contentType: YouTubeDownloader.audioContentType)
+            let uploadId = try await step("Uploading", info.title) {
+                let upload = try await yoto.requestUploadURL()
+                if let target = upload.uploadURL {
+                    try await yoto.putAudio(file, to: target, contentType: YouTubeDownloader.audioContentType)
+                }
+                return upload.uploadId
             }
             emit(.transcoding(title: info.title))
-            tracks.append(try await yoto.waitForTranscode(
-                uploadId: upload.uploadId, title: info.title,
-                schedule: .forDuration(seconds: info.durationSeconds)))
+            tracks.append(try await step("Transcoding", info.title) {
+                try await yoto.waitForTranscode(
+                    uploadId: uploadId, title: info.title,
+                    schedule: .forDuration(seconds: info.durationSeconds))
+            })
         }
 
-        let coverURL = try await cover(for: videos[0], emit: emit)
+        let coverURL = try await cover(for: videos[0], yoto: yoto, emit: emit)
         try Task.checkCancellation()
         emit(.creating(title: title))
-        let cardId = try await yoto.createContent(
-            ContentBuilder.make(title: title, tracks: tracks, coverURL: coverURL))
+        let cardId = try await step("Creating playlist", title) {
+            try await yoto.createContent(ContentBuilder.make(title: title, tracks: tracks, coverURL: coverURL))
+        }
         emit(.created(cardId: cardId))
     }
 
+    /// Names the failed step and video (or playlist) in any error from `body`, except
+    /// cancellation and errors that already name the video.
+    private func step<T>(_ name: String, _ title: String, _ body: () async throws -> T) async throws -> T {
+        do {
+            return try await body()
+        } catch {
+            if error is CancellationError || Task.isCancelled { throw error }
+            switch error as? SpoolError {
+            case .videoUnavailable, .overDurationCap, .transcodeTimeout, .stepFailed:
+                throw error
+            default:
+                throw SpoolError.stepFailed(step: name, title: title, underlying: SpoolError.message(for: error))
+            }
+        }
+    }
+
     /// Cover art is optional: any failure other than cancellation means no cover.
-    private func cover(for info: VideoInfo, emit: (PipelineEvent) -> Void) async throws -> URL? {
+    private func cover(for info: VideoInfo, yoto: YotoClient, emit: (PipelineEvent) -> Void) async throws -> URL? {
         guard let (data, type) = try? await downloader.thumbnail(info, http: http) else { return nil }
         try Task.checkCancellation()
         emit(.uploadingCover)

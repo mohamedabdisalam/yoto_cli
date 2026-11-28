@@ -1,3 +1,5 @@
+import Foundation
+
 public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case toolMissing(String)
     case authDenied(String)
@@ -18,6 +20,8 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case overDurationCap(url: String, minutes: Int)
     case emptyTitle
     case noURLs
+    case authExchangeFailed(String)
+    case stepFailed(step: String, title: String, underlying: String)
 
     public var description: String {
         switch self {
@@ -59,6 +63,18 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
             return "Playlist title can't be empty."
         case .noURLs:
             return "Give at least one YouTube URL."
+        case .authExchangeFailed(let reason):
+            return "Yoto rejected the sign-in: \(reason)"
+        case .stepFailed(let step, let title, let underlying):
+            return "\(step) \"\(title)\" failed: \(underlying)"
         }
+    }
+
+    /// A user-facing message for any error. `DecodingError` keeps its full detail so an
+    /// unexpected API response shape can be diagnosed.
+    public static func message(for error: any Error) -> String {
+        if let spool = error as? SpoolError { return spool.description }
+        if error is DecodingError { return String(describing: error) }
+        return error.localizedDescription
     }
 }

@@ -13,11 +13,15 @@ enum Console {
     }
 
     /// Prints a user-facing message for `error` to stderr and returns the failing exit code.
-    /// Messages come from `SpoolError.description`, which never includes tokens or the client ID.
+    /// Messages come from `SpoolError.description`, which never includes tokens or the client ID;
+    /// a `DecodingError` prints its full detail so an API shape mismatch can be diagnosed.
     static func fail(_ error: any Error) -> any Error {
         if error is ExitCode { return error }
-        let message = (error as? SpoolError)?.description ?? error.localizedDescription
-        err("error: \(message)")
+        err("error: \(message(for: error))")
         return ExitCode.failure
+    }
+
+    static func message(for error: any Error) -> String {
+        SpoolError.message(for: error)
     }
 }

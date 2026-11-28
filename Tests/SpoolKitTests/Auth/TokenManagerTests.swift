@@ -243,10 +243,42 @@ private func manager(http: any HTTPClient, store: any TokenStore) -> TokenManage
         fake.enqueue(status: 500, json: #"{"error":"server_error"}"#)
         let store = RecordingStore(expired)
         let m = manager(http: fake, store: store)
-        await #expect(throws: SpoolError.http(status: 500, body: #"{"error":"server_error"}"#)) {
+        await #expect(throws: SpoolError.http(status: 500, body: "server_error")) {
             try await m.validAccessToken()
         }
         #expect(try store.load() == expired)
+    }
+
+    @Test(arguments: [400, 401, 403])
+    func exchangeInvalidGrantIsSignInFailureNotExpiry(status: Int) async throws {
+        let http = FakeHTTPClient()
+        http.enqueue(status: status, json: #"{"error": "invalid_grant", "error_description": "Invalid authorization code."}"#)
+        let store = RecordingStore(nil)
+        await #expect(throws: SpoolError.authExchangeFailed("Invalid authorization code.")) {
+            try await manager(http: http, store: store).exchange(code: "c", pkce: PKCE(verifier: "v"))
+        }
+        #expect(try store.load() == nil)
+    }
+
+    @Test func exchangeFailureFallsBackToErrorThenBody() async throws {
+        let http = FakeHTTPClient()
+        http.enqueue(status: 400, json: #"{"error": "invalid_grant"}"#)
+        http.enqueue(status: 502, body: Data("<html>\n<b>Bad gateway</b>\n</html>".utf8))
+        let m = manager(http: http, store: RecordingStore(nil))
+        await #expect(throws: SpoolError.authExchangeFailed("invalid_grant")) {
+            try await m.exchange(code: "c", pkce: PKCE(verifier: "v"))
+        }
+        await #expect(throws: SpoolError.authExchangeFailed("<html> <b>Bad gateway</b> </html>")) {
+            try await m.exchange(code: "c", pkce: PKCE(verifier: "v"))
+        }
+        #expect(SpoolError.authExchangeFailed("nope").description == "Yoto rejected the sign-in: nope")
+    }
+
+    @Test func opaqueAccessTokenUsesExpiresIn() async throws {
+        let http = FakeHTTPClient()
+        http.enqueue(status: 200, json: #"{"access_token": "opaque", "refresh_token": "r", "expires_in": 3600}"#)
+        let tokens = try await manager(http: http, store: RecordingStore(nil)).exchange(code: "c", pkce: PKCE(verifier: "v"))
+        #expect(tokens.expiresAt == now.addingTimeInterval(3600))
     }
 
     @Test func failedRefreshClearsSlotSoRetryWorks() async throws {

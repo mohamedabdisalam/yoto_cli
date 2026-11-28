@@ -35,7 +35,7 @@ public actor TokenManager {
             ("code_verifier", pkce.verifier),
             ("code", code),
             ("redirect_uri", AuthConfig.redirectURI),
-        ], fallbackRefreshToken: nil)
+        ], grant: .authorizationCode)
         supersedeRefresh()
         try store.save(tokens)
         return tokens
@@ -85,7 +85,7 @@ public actor TokenManager {
             ("grant_type", "refresh_token"),
             ("client_id", config.clientID),
             ("refresh_token", current.refreshToken),
-        ], fallbackRefreshToken: current.refreshToken)
+        ], grant: .refresh(current.refreshToken))
         guard generation == gen else { throw Superseded() }
         try store.save(tokens)
         return tokens
@@ -94,14 +94,20 @@ public actor TokenManager {
     private struct TokenResponse: Decodable {
         let access_token: String
         let refresh_token: String?
+        let expires_in: Double?
     }
 
     private struct ErrorResponse: Decodable {
         let error: String
     }
 
-    private func requestTokens(_ fields: [(String, String)],
-                               fallbackRefreshToken: String?) async throws -> TokenSet {
+    private enum Grant {
+        case authorizationCode
+        /// Carries the current refresh token, kept if the response omits a new one.
+        case refresh(String)
+    }
+
+    private func requestTokens(_ fields: [(String, String)], grant: Grant) async throws -> TokenSet {
         let request = HTTPRequest(
             method: "POST",
             url: AuthConfig.tokenURL,
@@ -110,19 +116,27 @@ public actor TokenManager {
         )
         let response = try await http.send(request)
         guard (200..<300).contains(response.status) else {
-            if [400, 401, 403].contains(response.status),
-               let err = try? JSONDecoder().decode(ErrorResponse.self, from: response.body),
-               err.error == "invalid_grant" {
-                throw SpoolError.sessionExpired
+            let summary = HTTPErrorBody.summary(response.body)
+            switch grant {
+            case .authorizationCode:
+                // A bad or expired code, or a redirect/PKCE mismatch: the sign-in failed, nothing expired.
+                throw SpoolError.authExchangeFailed(summary.isEmpty ? "HTTP \(response.status)" : summary)
+            case .refresh:
+                if [400, 401, 403].contains(response.status),
+                   let err = try? JSONDecoder().decode(ErrorResponse.self, from: response.body),
+                   err.error == "invalid_grant" {
+                    throw SpoolError.sessionExpired
+                }
+                throw SpoolError.http(status: response.status, body: summary)
             }
-            throw SpoolError.http(status: response.status,
-                                  body: String(decoding: response.body, as: UTF8.self))
         }
         let decoded = try JSONDecoder().decode(TokenResponse.self, from: response.body)
+        let fallbackRefreshToken: String? = if case .refresh(let current) = grant { current } else { nil }
         guard let refreshToken = decoded.refresh_token ?? fallbackRefreshToken else {
             throw SpoolError.missingRefreshToken
         }
-        return try TokenSet(accessToken: decoded.access_token, refreshToken: refreshToken)
+        return try TokenSet(accessToken: decoded.access_token, refreshToken: refreshToken,
+                            expiresIn: decoded.expires_in, now: now())
     }
 
     /// RFC 3986 unreserved characters pass through; everything else is percent-encoded.

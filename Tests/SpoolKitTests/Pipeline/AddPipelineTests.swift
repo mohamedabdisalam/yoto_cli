@@ -352,6 +352,94 @@ private final class Gate: @unchecked Sendable {
         #expect(!events.contains { if case .dryRunPlan = $0 { true } else { false } })
     }
 
+    @Test func putFailureOnSecondVideoNamesStepAndVideo() async throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        stubVideo(h.runner, video1, audio: audio1)
+        stubVideo(h.runner, video2, audio: audio2)
+        h.http.enqueue(status: 200, json: uploadURLJSON("up-1"))
+        h.http.enqueue(status: 200)
+        h.http.enqueue(status: 200, json: transcodedJSON("sha-1", duration: 60, size: 1000))
+        h.http.enqueue(status: 200, json: uploadURLJSON("up-2"))
+        h.http.enqueue(status: 500, body: Data("<Error>InternalError</Error>".utf8))
+
+        let (events, error) = await run(h.pipeline, AddOptions(urls: [url1, url2], title: "Bedtime", dryRun: false))
+
+        let expected = SpoolError.stepFailed(step: "Uploading", title: "Second",
+                                             underlying: "HTTP 500: <Error>InternalError</Error>")
+        #expect(error as? SpoolError == expected)
+        #expect(expected.description == #"Uploading "Second" failed: HTTP 500: <Error>InternalError</Error>"#)
+        #expect(events.last == .uploading(title: "Second"))
+        #expect(h.http.requests.filter { $0.method == "PUT" }.count == 2)
+        #expect(h.yotoRequests("POST", "/content").isEmpty)
+        #expect(h.leftovers.isEmpty)
+    }
+
+    @Test func otherStepFailuresNameStepAndVideo() async throws {
+        // Download failure that is not already a named SpoolError.
+        let h = Harness()
+        defer { h.cleanUp() }
+        h.runner.stub("yt-dlp", matching: isInfo(url1),
+                      result: ProcessResult(exitCode: 0, stdout: Data(infoJSON(video1).utf8)))
+        h.runner.stub("yt-dlp", matching: isDownload(url1), throwing: SpoolError.toolMissing("yt-dlp"))
+        let (_, downloadError) = await run(h.pipeline, AddOptions(urls: [url1], title: "T", dryRun: false))
+        #expect(downloadError as? SpoolError == .stepFailed(
+            step: "Downloading", title: "First", underlying: SpoolError.toolMissing("yt-dlp").description))
+
+        // Upload URL request failure.
+        let h2 = Harness()
+        defer { h2.cleanUp() }
+        stubVideo(h2.runner, video1, audio: audio1)
+        h2.http.enqueue(status: 401, json: #"{"error": {"code": "UNAUTHORIZED", "message": "Bad token"}}"#)
+        let (_, uploadError) = await run(h2.pipeline, AddOptions(urls: [url1], title: "T", dryRun: false))
+        #expect(uploadError as? SpoolError == .stepFailed(step: "Uploading", title: "First", underlying: "HTTP 401: Bad token"))
+
+        // Transcode poll failure.
+        let h3 = Harness()
+        defer { h3.cleanUp() }
+        stubVideo(h3.runner, video1, audio: audio1)
+        h3.http.enqueue(status: 200, json: uploadURLJSON("up-1"))
+        h3.http.enqueue(status: 200)
+        h3.http.enqueue(status: 503, body: Data("busy".utf8))
+        let (_, transcodeError) = await run(h3.pipeline, AddOptions(urls: [url1], title: "T", dryRun: false))
+        #expect(transcodeError as? SpoolError == .stepFailed(step: "Transcoding", title: "First", underlying: "HTTP 503: busy"))
+    }
+
+    @Test func createFailureNamesPlaylist() async throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        var noThumb = video1
+        noThumb.thumbnailURL = nil
+        stubVideo(h.runner, noThumb, audio: audio1)
+        h.http.enqueue(status: 200, json: try fixture("upload_url_null"))
+        h.http.enqueue(status: 200, json: try fixture("transcode_done"))
+        h.http.enqueue(status: 400, json: #"{"error": {"code": "BAD", "message": "Invalid content"}}"#)
+
+        let (_, error) = await run(h.pipeline, AddOptions(urls: [url1], title: " Bedtime ", dryRun: false))
+
+        let expected = SpoolError.stepFailed(step: "Creating playlist", title: "Bedtime", underlying: "HTTP 400: Invalid content")
+        #expect(error as? SpoolError == expected)
+        #expect(expected.description == #"Creating playlist "Bedtime" failed: HTTP 400: Invalid content"#)
+    }
+
+    @Test func dryRunNeverBuildsYotoClient() async throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        stubVideo(h.runner, video1, audio: audio1)
+        let pipeline = AddPipeline(downloader: YouTubeDownloader(runner: h.runner), http: h.http,
+                                   tempRoot: h.tempRoot, yoto: { throw SpoolError.missingClientID })
+
+        let (events, error) = await run(pipeline, AddOptions(urls: [url1], title: "T", dryRun: true))
+        #expect(error == nil)
+        #expect(events.last == .dryRunPlan(title: "T", videos: [video1]))
+
+        // A real run fails fast, before resolving any video.
+        let (realEvents, realError) = await run(pipeline, AddOptions(urls: [url1], title: "T", dryRun: false))
+        #expect(realError as? SpoolError == .missingClientID)
+        #expect(realEvents.isEmpty)
+        #expect(h.runner.calls.count == 1)
+    }
+
     @Test func coverFailureIsNonFatal() async throws {
         let h = Harness()
         defer { h.cleanUp() }

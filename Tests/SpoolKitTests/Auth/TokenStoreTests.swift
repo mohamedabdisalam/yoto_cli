@@ -57,6 +57,19 @@ private let sample = TokenSet(accessToken: "a", refreshToken: "r",
         #expect(throws: SpoolError.badToken) { try TokenSet(accessToken: jwt("{}"), refreshToken: "r") }
     }
 
+    @Test func tokenSetFallsBackToExpiresIn() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let opaque = try TokenSet(accessToken: "opaque", refreshToken: "r", expiresIn: 3600, now: now)
+        #expect(opaque.expiresAt == now.addingTimeInterval(3600))
+        #expect(throws: SpoolError.badToken) {
+            try TokenSet(accessToken: "opaque", refreshToken: "r", expiresIn: nil, now: now)
+        }
+        let both = try TokenSet(accessToken: jwt(#"{"exp":1900000000}"#), refreshToken: "r", expiresIn: 3600, now: now)
+        #expect(both.expiresAt == Date(timeIntervalSince1970: 1900000000))
+        let noExp = try TokenSet(accessToken: jwt("{}"), refreshToken: "r", expiresIn: 60, now: now)
+        #expect(noExp.expiresAt == now.addingTimeInterval(60))
+    }
+
     @Test func isExpiredHonoursLeeway() {
         let now = Date(timeIntervalSince1970: 1000)
         #expect(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: now.addingTimeInterval(30)).isExpired(now: now))
