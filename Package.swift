@@ -30,6 +30,10 @@ let package = Package(
             resources: [.copy("Fixtures")]
         ),
         .testTarget(
+            name: "SpoolLiveTests",
+            dependencies: ["SpoolKit"]
+        ),
+        .testTarget(
             name: "SpoolCLITests",
             dependencies: [
                 "SpoolCLI",
