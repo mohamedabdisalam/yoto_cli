@@ -30,13 +30,25 @@ import Testing
             #expect(mine.contains { $0.cardId == cardId && $0.title == title })
         } catch {
             // Failure after creation: still clean up, then surface the original error.
-            if let cardId = createdCardId { try? await yoto.deleteContent(cardId: cardId) }
+            if let cardId = createdCardId { await cleanUp(cardId, yoto) }
             throw error
         }
 
         let cardId = try #require(createdCardId)
-        try await yoto.deleteContent(cardId: cardId)
+        guard await cleanUp(cardId, yoto) else { return }
         let after = try await yoto.listMine()
         #expect(!after.contains { $0.cardId == cardId })
+    }
+
+    /// Deletes the card this run created; on failure, records its ID so it can be removed by hand.
+    @discardableResult
+    private func cleanUp(_ cardId: String, _ yoto: YotoClient) async -> Bool {
+        do {
+            try await yoto.deleteContent(cardId: cardId)
+            return true
+        } catch {
+            Issue.record("Cleanup failed; delete card \(cardId) manually in the Yoto app: \(error)")
+            return false
+        }
     }
 }
