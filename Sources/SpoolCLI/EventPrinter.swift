@@ -25,6 +25,8 @@ struct EventPrinter {
             return Self.plan(title: title, videos: videos)
         case .created(let cardId):
             return "Created \"\(title)\" (\(cardId)). Link it to a card in the Yoto app."
+        case .foundPlaylist, .skippedDuplicate, .dryRunAppendPlan, .updating, .updated:
+            return nil  // Worded in Task 5.
         }
     }
 

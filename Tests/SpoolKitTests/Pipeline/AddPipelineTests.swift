@@ -68,8 +68,11 @@ private struct Harness {
             downloader: YouTubeDownloader(runner: runner),
             yoto: YotoClient(http: http, tokens: StubTokens(), sleep: { _ in }),
             http: http,
-            tempRoot: tempRoot)
+            tempRoot: tempRoot,
+            backupRoot: backupRoot)
     }
+
+    var backupRoot: URL { tempRoot.appendingPathComponent("backups", isDirectory: true) }
 
     /// Entries left under the temp root after a run.
     var leftovers: [String] {
@@ -207,6 +210,33 @@ private final class Gate: @unchecked Sendable {
 
         #expect(h.leftovers.isEmpty)
         for dir in dirs { #expect(!FileManager.default.fileExists(atPath: dir.path)) }
+    }
+
+    @Test func newTargetUnchanged() async throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        var noThumb = video1
+        noThumb.thumbnailURL = nil
+        stubVideo(h.runner, noThumb, audio: audio1)
+        h.http.enqueue(status: 200, json: uploadURLJSON("up-1"))
+        h.http.enqueue(status: 200)
+        h.http.enqueue(status: 200, json: transcodedJSON("sha-1", duration: 60, size: 1000))
+        h.http.enqueue(status: 200, json: try fixture("content_created"))
+
+        let options = AddOptions(urls: [url1], target: .new(title: "Bedtime"), dryRun: false)
+        #expect(options.title == "Bedtime")
+        let (events, error) = await run(h.pipeline, options)
+
+        #expect(error == nil)
+        #expect(events == [
+            .resolving(url: url1), .resolved(noThumb),
+            .downloading(title: "First"), .uploading(title: "First"), .transcoding(title: "First"),
+            .creating(title: "Bedtime"),
+            .created(cardId: "31yYU"),
+        ])
+        let body = try sentContent(h)
+        #expect(body["title"] as? String == "Bedtime")
+        #expect(chapters(body).map { $0["title"] as? String } == ["First"])
     }
 
     @Test func existingUploadSkipsPut() async throws {
@@ -427,7 +457,8 @@ private final class Gate: @unchecked Sendable {
         defer { h.cleanUp() }
         stubVideo(h.runner, video1, audio: audio1)
         let pipeline = AddPipeline(downloader: YouTubeDownloader(runner: h.runner), http: h.http,
-                                   tempRoot: h.tempRoot, yoto: { throw SpoolError.missingClientID })
+                                   tempRoot: h.tempRoot, backupRoot: h.backupRoot,
+                                   yoto: { throw SpoolError.missingClientID })
 
         let (events, error) = await run(pipeline, AddOptions(urls: [url1], title: "T", dryRun: true))
         #expect(error == nil)

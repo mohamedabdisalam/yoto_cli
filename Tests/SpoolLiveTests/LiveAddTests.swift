@@ -16,7 +16,8 @@ import Testing
         let tokens = try live.tokenManager()
         let yoto = YotoClient(http: live.http, tokens: tokens)
         let pipeline = AddPipeline(downloader: YouTubeDownloader(runner: live.runner), yoto: yoto,
-                                   http: live.http, tempRoot: live.paths.temp)
+                                   http: live.http, tempRoot: live.paths.temp,
+                                   backupRoot: live.paths.backups)
         let title = "[spool test] " + ISO8601DateFormatter().string(from: Date())
 
         var createdCardId: String?
