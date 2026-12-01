@@ -22,6 +22,7 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case noURLs
     case authExchangeFailed(String)
     case stepFailed(step: String, title: String, underlying: String)
+    case badPlaylist(cardId: String)
 
     public var description: String {
         switch self {
@@ -67,6 +68,8 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
             return "Yoto rejected the sign-in: \(reason)"
         case .stepFailed(let step, let title, let underlying):
             return "\(step) \"\(title)\" failed: \(underlying)"
+        case .badPlaylist(let cardId):
+            return "Playlist \(cardId) came back in a shape spool doesn't understand; nothing was changed."
         }
     }
 
