@@ -27,6 +27,7 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case playlistAmbiguous([CardSummary])
     case nothingToAdd
     case verifyFailed(cardId: String, backup: String)
+    case updateUncertain(cardId: String, backup: String, underlying: String)
 
     public var description: String {
         switch self {
@@ -84,6 +85,8 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
             return lines.joined(separator: "\n")
         case .nothingToAdd:
             return "Nothing to add: every video is already on the playlist."
+        case .updateUncertain(let cardId, let backup, let underlying):
+            return "Updating playlist \(cardId) may or may not have gone through (\(underlying)). Check it in the Yoto app. A copy from before the change is at \(backup)."
         case .verifyFailed(let cardId, let backup):
             return "Saved, but playlist \(cardId) doesn't look right afterwards. Check it in the Yoto app. A copy from before the change is at \(backup)."
         }

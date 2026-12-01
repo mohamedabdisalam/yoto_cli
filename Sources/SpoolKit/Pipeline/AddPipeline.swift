@@ -159,12 +159,17 @@ public struct AddPipeline: Sendable {
         let updated = PlaylistAppender.append(tracks, to: fresh, cardId: cardId)
         try Task.checkCancellation()
         emit(.updating(title: title))
-        try await step("Updating playlist", title) {
+        // From here the playlist may already have changed, so every failure names the backup.
+        let after: JSONValue
+        do {
             try await yoto.updateContent(updated)
+            after = try await yoto.getContent(cardId: cardId)
+        } catch {
+            let reason = error is CancellationError ? "stopped before it could be checked" : SpoolError.message(for: error)
+            throw SpoolError.updateUncertain(cardId: cardId, backup: backup.path, underlying: reason)
         }
 
         let expected = PlaylistAppender.chapterKeys(updated)
-        let after = try await yoto.getContent(cardId: cardId)
         guard PlaylistAppender.chapterKeys(after) == expected else {
             throw SpoolError.verifyFailed(cardId: cardId, backup: backup.path)
         }

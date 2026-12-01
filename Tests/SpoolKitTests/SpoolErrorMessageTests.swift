@@ -30,4 +30,9 @@ import Testing
         #expect(SpoolError.badPlaylist(cardId: "card1").description
             == "Playlist card1 came back in a shape spool doesn't understand; nothing was changed.")
     }
+
+    @Test func updateUncertain() {
+        #expect(SpoolError.updateUncertain(cardId: "card1", backup: "/b/card1.json", underlying: "timed out").description
+            == "Updating playlist card1 may or may not have gone through (timed out). Check it in the Yoto app. A copy from before the change is at /b/card1.json.")
+    }
 }

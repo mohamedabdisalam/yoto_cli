@@ -254,6 +254,48 @@ private func toCard(_ urls: [String], dryRun: Bool = false) -> AddOptions {
         #expect(!events.contains { if case .updated = $0 { return true } else { return false } })
     }
 
+    @Test func failedSaveReportsBackup() async throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let v = video("new1", "New Song")
+        stubVideo(h.runner, v)
+        h.http.enqueue(status: 200, json: mineJSON)
+        h.http.enqueue(status: 200, json: try existingJSON())
+        enqueueUpload(h.http, "new1")
+        h.http.enqueue(status: 200, json: try existingJSON())
+        h.http.enqueue(status: 504, json: "{}")  // Yoto may or may not have saved it.
+
+        let (_, error) = await run(h.pipeline(), toCard([v.url]))
+
+        guard case .updateUncertain(let cardId, let backup, _) = error as? SpoolError else {
+            Issue.record("expected updateUncertain, got \(String(describing: error))")
+            return
+        }
+        #expect(cardId == "card1")
+        #expect(FileManager.default.fileExists(atPath: backup))
+    }
+
+    @Test func failedCheckAfterSaveReportsBackup() async throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        let v = video("new1", "New Song")
+        stubVideo(h.runner, v)
+        h.http.enqueue(status: 200, json: mineJSON)
+        h.http.enqueue(status: 200, json: try existingJSON())
+        enqueueUpload(h.http, "new1")
+        h.http.enqueue(status: 200, json: try existingJSON())
+        h.http.enqueue(status: 200, json: #"{"card":{"cardId":"card1"}}"#)
+        h.http.enqueue(status: 500, json: "{}")
+
+        let (_, error) = await run(h.pipeline(), toCard([v.url]))
+
+        guard case .updateUncertain(_, let backup, _) = error as? SpoolError else {
+            Issue.record("expected updateUncertain, got \(String(describing: error))")
+            return
+        }
+        #expect(FileManager.default.fileExists(atPath: backup))
+    }
+
     @Test func existingDryRunShowsPlan() async throws {
         let h = Harness()
         defer { h.cleanUp() }
