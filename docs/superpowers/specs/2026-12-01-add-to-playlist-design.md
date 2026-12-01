@@ -119,3 +119,4 @@ Built on `add-tracks-to-playlist` from `docs/superpowers/plans/2026-12-01-add-to
 - Duplicate titles within the same batch are skipped too, not only titles already on the playlist.
 - A failed check after saving reports the card ID and backup path; no automatic restore.
 - Still to confirm on the live run (`SPOOL_LIVE_VIDEO` + `SPOOL_LIVE_VIDEO_2`): that `POST /content` with `cardId` fully replaces chapters, and that Yoto accepts the echoed fields after the four server fields are stripped.
+- **Live finding:** reads failed with `HTTP 403: User does not have required scope(s): 'user:content:view', 'family:library:view'`. Sign-in now requests `user:content:view user:content:manage family:library:view offline_access`; the dashboard client needs the same scopes, and existing tokens must be replaced with `spool auth login`.
