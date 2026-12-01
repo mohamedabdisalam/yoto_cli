@@ -10,7 +10,7 @@ public struct AuthConfig: Sendable {
     public static let authorizeURL = URL(string: "https://login.yotoplay.com/authorize")!
     public static let tokenURL = URL(string: "https://login.yotoplay.com/oauth/token")!
     public static let audience = "https://api.yotoplay.com"
-    public static let scope = "user:content:manage offline_access"
+    public static let scope = "user:content:view user:content:manage family:library:view offline_access"
     public static let redirectURI = "http://127.0.0.1:8787/callback"
     public static let port: UInt16 = 8787
 

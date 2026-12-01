@@ -118,6 +118,22 @@ public struct YotoClient: Sendable {
         return try JSONDecoder().decode(MineResponse.self, from: data).cards
     }
 
+    /// The playlist as Yoto returns it, unwrapped from `{"card": …}` when wrapped. Never asks for
+    /// playable (signed) URLs, so tracks keep their `yoto:#` form and can be sent back unchanged.
+    public func getContent(cardId: String) async throws -> JSONValue {
+        let data = try await call("GET", "/content/\(Self.encodePath(cardId))")
+        let value = try JSONDecoder().decode(JSONValue.self, from: data)
+        let card = value["card"] ?? value
+        guard case .object = card else { throw SpoolError.badPlaylist(cardId: cardId) }
+        return card
+    }
+
+    /// Overwrites the playlist named by the body's `cardId` with `card`.
+    public func updateContent(_ card: JSONValue) async throws {
+        let body = try JSONEncoder().encode(card)
+        _ = try await call("POST", "/content", body: body, contentType: "application/json")
+    }
+
     /// Only for the live test's cleanup; not part of the public API.
     func deleteContent(cardId: String) async throws {
         _ = try await call("DELETE", "/content/\(Self.encodePath(cardId))")

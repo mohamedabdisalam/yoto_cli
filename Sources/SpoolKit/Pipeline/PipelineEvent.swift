@@ -9,4 +9,9 @@ public enum PipelineEvent: Sendable, Equatable {
     case creating(title: String)
     case dryRunPlan(title: String, videos: [VideoInfo])
     case created(cardId: String)
+    case foundPlaylist(title: String, cardId: String, chapters: Int)
+    case skippedDuplicate(title: String)
+    case dryRunAppendPlan(title: String, existing: [String], adding: [VideoInfo])
+    case updating(title: String)
+    case updated(cardId: String, added: Int, total: Int)
 }
