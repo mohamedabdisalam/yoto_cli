@@ -27,7 +27,7 @@ import Foundation
         for i in comps.queryItems ?? [] { items[i.name] = i.value }
         #expect(items == [
             "audience": "https://api.yotoplay.com",
-            "scope": "user:content:manage offline_access",
+            "scope": "user:content:view user:content:manage family:library:view offline_access",
             "response_type": "code",
             "client_id": "test-client",
             "code_challenge": pkce.challenge,

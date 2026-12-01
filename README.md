@@ -14,7 +14,7 @@ Or run without installing: `swift run spool <command>`.
 
 ## One-time setup
 
-1. At https://dashboard.yoto.dev register a public (PKCE) client with redirect URI `http://127.0.0.1:8787/callback` and scopes `user:content:manage offline_access`.
+1. At https://dashboard.yoto.dev register a public (PKCE) client with redirect URI `http://127.0.0.1:8787/callback` and scopes `user:content:view user:content:manage family:library:view offline_access`. If you add scopes later, run `spool auth login` again: tokens only carry the scopes they were issued with.
 2. Sign in once: `spool auth login`. On first run it asks for the client ID and saves it (or pass `spool auth login --client-id <your-client-id>`). `SPOOL_CLIENT_ID` overrides the saved value.
 
 ## Usage
