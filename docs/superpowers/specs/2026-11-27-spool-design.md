@@ -112,10 +112,10 @@ Tests/
 
 ## Open questions (resolved during build, not by the user)
 
-- Yoto's track length and file-size limits (affects when splitting becomes necessary).
-- Whether the cover `imageUrl` parameter accepts a YouTube thumbnail URL directly (otherwise download and upload the image).
-- Whether `POST /content` with a `cardId` overwrites or merges (needed only for the later add-to-existing phase).
-- The exact delete-content endpoint (likely `DELETE /content/{cardId}`; confirm on the endpoint reference).
+- Yoto's track length and file-size limits (affects when splitting becomes necessary). **Still open** — to be learned from the live run.
+- Whether the cover `imageUrl` parameter accepts a YouTube thumbnail URL directly. **Built:** the thumbnail is downloaded and its bytes uploaded to `POST /media/coverImage/user/me/upload?autoconvert=true&coverType=default`; the returned `coverImage.mediaUrl` is used. A cover failure is non-fatal.
+- Whether `POST /content` with a `cardId` overwrites or merges. **Still open** — only needed for the add-to-existing phase.
+- The exact delete-content endpoint. **Built:** `DELETE /content/{cardId}` (unconfirmed until the live run).
 
 ## Left to the builder
 
@@ -123,3 +123,42 @@ Tests/
 - Audio format handed to Yoto (yt-dlp best audio vs ffmpeg re-encode), based on what the upload endpoint accepts.
 - Default duration cap value, temp-file location, and terminal output formatting.
 - Fixture recording approach.
+
+## Decisions made during the build (2026-12-01)
+
+Phase 1 was built on branch `spool-design` (19 commits) and pushed for review. These are the builder's rulings; each says what it costs if wrong.
+
+**Where tracks go:** `spool add <url...> --new "Title"` always creates a *new* MYO playlist named Title (one chapter per video). `--new` is required; phase 1 never adds to an existing playlist. Running twice makes two playlists. Linking to a card happens in the Yoto app.
+
+| # | Ruling | Cost if wrong |
+| --- | --- | --- |
+| 1 | Live-test and CLI test targets were added in the tasks that needed them, not at setup. | None |
+| 2 | Unit tests may use loopback (127.0.0.1) for the sign-in callback; nothing else touches the network. | A flaky port test at worst |
+| 3 | Dropped a planned "no real client ID in output" test that couldn't check anything; fixtures use `test-client`. | None |
+| 4 | `channels` in transcode info decodes from a string or a number. | A decode fix after the live run |
+| 5 | Transcode poll ceiling is `min(max(60, 2 × duration), 1800)` seconds — capped at 30 min (the plan contradicted itself). | None |
+| 6 | The pipeline reports failure only by throwing; no separate `failed` event. | Trivial |
+| 7 | `LiveEnvironment` lives in SpoolKit so the CLI, live test and future app share it. | A small move |
+| 8 | Logout deletes tokens from both Keychain and the fallback file (`SpoolError.keychain` added). | None |
+| 9 | Only one token store holds tokens at a time, so a used refresh token can't resurface. | One extra delete per save |
+| 10 | Added a `TranscodedInfo` type for track details. | None |
+| 11 | If Yoto already has the audio (`uploadUrl` null), the upload PUT is skipped. | None |
+| 12 | Live streams and missing downloads → "video unavailable"; a missing thumbnail → no cover. | None |
+| 13 | yt-dlp only receives http(s) URLs, passed after `--`, so a pasted option can't run commands. | None |
+| 14 | `add` sweeps leftover temp runs older than 24 h. | None |
+| 15 | CLI commands live in a `SpoolCLI` library (testable); ArgumentParser stays out of SpoolKit. | None |
+| 16 | The live run is the author's step; the live test uses one `TokenManager`. | None |
+| 17 | Final fix wave: errors name the failed step and video; `--dry-run` works without sign-in; `deleteContent` is internal (test-only); decode errors keep detail; non-JWT tokens fall back to `expires_in`; sign-in `invalid_grant` no longer reads as "session expired"; raw HTTP bodies are sanitised before reaching stderr; a failed live cleanup reports the card ID. | Small extra diff |
+
+Other builder calls: default per-video cap 90 minutes (`--max-minutes`); temp files under `~/Library/Application Support/spool/tmp`; audio handed to Yoto as yt-dlp best audio.
+
+**Parked (known, deferred):**
+- Error text truncated to 200 characters can still include the start of an S3 credential in rare cases (local stderr only). Follow-up: keep only `<Code>`/`<Message>` from XML bodies.
+- A 5xx during sign-in is worded "rejected".
+- With a client ID but no tokens, `add` downloads the first video before reporting "Not signed in".
+
+**Follow-ups before the Mac app:**
+- `LiveEnvironment` should own a single `TokenManager`.
+- "Opening your browser" prints before port 8787 binds.
+- CI on `macos-15` may need a newer Xcode for Swift 6.2.
+- The live test needs a debug build (it uses `@testable`).

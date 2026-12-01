@@ -322,3 +322,19 @@
 - [ ] **Step 2: Run** `swift test --filter SpoolLiveTests` without `YOTO_LIVE` → test reported as skipped.
 - [ ] **Step 3: Author runs** (requires `brew install yt-dlp ffmpeg`, `spool auth login` done once): `YOTO_LIVE=1 SPOOL_LIVE_VIDEO=<url> swift test --filter SpoolLiveTests` → PASS, and the playlist is absent from the Yoto app afterwards. Record any API surprises (response shapes, limits) back into the spec's open questions.
 - [ ] **Step 4: Commit** `test: opt-in live end-to-end test with cleanup; README`
+
+---
+
+## As built (2026-12-01)
+
+All 11 tasks complete and reviewed (per-task review, then one whole-branch review and fix wave). Final tree: 125 SpoolKit tests + 19 CLI tests pass; SpoolKit line coverage ≈85% (target 70%). Task 11 Step 3 (the live run) is the author's and not yet done:
+
+```sh
+brew install yt-dlp ffmpeg
+swift run spool doctor
+swift run spool auth login
+swift run spool add <short url> --new "Test" --dry-run
+YOTO_LIVE=1 SPOOL_LIVE_VIDEO=<short, child-appropriate url> swift test --filter SpoolLiveTests
+```
+
+Deviations from this plan and the builder's rulings are recorded in the spec under **Decisions made during the build**. Main ones against the plan text: the live/CLI test targets arrived in the tasks that used them; `PipelineEvent.failed` was dropped; `LiveEnvironment` (not `Environment.live()`) lives in SpoolKit; commands live in a `SpoolCLI` library; `deleteContent` is internal and reached via `@testable`.
