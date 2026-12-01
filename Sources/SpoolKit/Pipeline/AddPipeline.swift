@@ -74,36 +74,32 @@ public struct AddPipeline: Sendable {
     }
 
     private func work(_ options: AddOptions, emit: (PipelineEvent) -> Void) async throws {
-        guard case .new = options.target else { throw SpoolError.nothingToAdd }
-        let title = options.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { throw SpoolError.emptyTitle }
+        let name = options.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw SpoolError.emptyTitle }
         var seen = Set<String>()
         let urls = options.urls.filter { seen.insert($0).inserted }
         guard !urls.isEmpty else { throw SpoolError.noURLs }
+        switch options.target {
+        case .new:
+            try await createNew(title: name, urls: urls, options: options, emit: emit)
+        case .existing:
+            try await appendExisting(query: name, urls: urls, options: options, emit: emit)
+        }
+    }
+
+    private func createNew(title: String, urls: [String], options: AddOptions,
+                           emit: (PipelineEvent) -> Void) async throws {
         // Built before any video work so a real run without sign-in fails fast; never for a dry run.
         let yoto: YotoClient? = options.dryRun ? nil : try makeYoto()
-
-        var videos: [VideoInfo] = []
-        for url in urls {
-            emit(.resolving(url: url))
-            let info = try await downloader.info(for: url)
-            emit(.resolved(info))
-            videos.append(info)
-        }
-        for info in videos {
-            try DurationCap.check(info, maxMinutes: options.maxMinutes)
-        }
+        let videos = try await resolveAll(urls, maxMinutes: options.maxMinutes, emit: emit)
         guard let yoto else {
             emit(.dryRunPlan(title: title, videos: videos))
             return
         }
 
-        let fm = FileManager.default
-        let dir = tempRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: dir) }
-
-        let tracks = try await transcodeAll(videos, yoto: yoto, in: dir, emit: emit)
+        let tracks = try await inRunDirectory { dir in
+            try await transcodeAll(videos, yoto: yoto, in: dir, emit: emit)
+        }
 
         let coverURL = try await cover(for: videos[0], yoto: yoto, emit: emit)
         try Task.checkCancellation()
@@ -112,6 +108,92 @@ public struct AddPipeline: Sendable {
             try await yoto.createContent(ContentBuilder.make(title: title, tracks: tracks, coverURL: coverURL))
         }
         emit(.created(cardId: cardId))
+    }
+
+    /// Adds the videos to the end of one of the author's playlists. Nothing is written unless every
+    /// new video transcoded; the playlist is re-read just before writing, backed up, then verified.
+    private func appendExisting(query: String, urls: [String], options: AddOptions,
+                                emit: (PipelineEvent) -> Void) async throws {
+        // Even a dry run needs Yoto here: it shows what is already on the playlist.
+        let yoto = try makeYoto()
+        let target = try PlaylistFinder.find(query, in: try await yoto.listMine())
+        let cardId = target.cardId
+        let title = target.title
+        let current = try await yoto.getContent(cardId: cardId)
+        let existingTitles = PlaylistAppender.chapterTitles(current)
+        emit(.foundPlaylist(title: title, cardId: cardId, chapters: PlaylistAppender.chapterKeys(current).count))
+
+        let videos = try await resolveAll(urls, maxMinutes: options.maxMinutes, emit: emit)
+        var taken = Set(existingTitles.map(PlaylistAppender.normalized))
+        var adding: [VideoInfo] = []
+        for info in videos {
+            if taken.insert(PlaylistAppender.normalized(info.title)).inserted {
+                adding.append(info)
+            } else {
+                emit(.skippedDuplicate(title: info.title))
+            }
+        }
+        guard !adding.isEmpty else { throw SpoolError.nothingToAdd }
+
+        if options.dryRun {
+            emit(.dryRunAppendPlan(title: title, existing: existingTitles, adding: adding))
+            return
+        }
+
+        var tracks = try await inRunDirectory { dir in
+            try await transcodeAll(adding, yoto: yoto, in: dir, emit: emit)
+        }
+
+        // Downloads take minutes: append to a fresh copy so edits made in the app meanwhile survive.
+        try Task.checkCancellation()
+        let fresh = try await yoto.getContent(cardId: cardId)
+        let freshTitles = Set(PlaylistAppender.chapterTitles(fresh).map(PlaylistAppender.normalized))
+        tracks = tracks.filter { track in
+            guard freshTitles.contains(PlaylistAppender.normalized(track.title)) else { return true }
+            emit(.skippedDuplicate(title: track.title))
+            return false
+        }
+        guard !tracks.isEmpty else { throw SpoolError.nothingToAdd }
+
+        let backup = try PlaylistBackup.write(fresh, cardId: cardId, to: backupRoot, now: Date())
+        let updated = PlaylistAppender.append(tracks, to: fresh, cardId: cardId)
+        try Task.checkCancellation()
+        emit(.updating(title: title))
+        try await step("Updating playlist", title) {
+            try await yoto.updateContent(updated)
+        }
+
+        let expected = PlaylistAppender.chapterKeys(updated)
+        let after = try await yoto.getContent(cardId: cardId)
+        guard PlaylistAppender.chapterKeys(after) == expected else {
+            throw SpoolError.verifyFailed(cardId: cardId, backup: backup.path)
+        }
+        emit(.updated(cardId: cardId, added: tracks.count, total: expected.count))
+    }
+
+    /// Resolves every URL, then checks every video against the duration cap.
+    private func resolveAll(_ urls: [String], maxMinutes: Int,
+                            emit: (PipelineEvent) -> Void) async throws -> [VideoInfo] {
+        var videos: [VideoInfo] = []
+        for url in urls {
+            emit(.resolving(url: url))
+            let info = try await downloader.info(for: url)
+            emit(.resolved(info))
+            videos.append(info)
+        }
+        for info in videos {
+            try DurationCap.check(info, maxMinutes: maxMinutes)
+        }
+        return videos
+    }
+
+    /// Runs `body` in a fresh `tempRoot/<UUID>` directory that is removed on every exit path.
+    private func inRunDirectory<T>(_ body: (URL) async throws -> T) async throws -> T {
+        let fm = FileManager.default
+        let dir = tempRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        return try await body(dir)
     }
 
     /// Downloads, uploads and transcodes each video in turn into `dir`.
