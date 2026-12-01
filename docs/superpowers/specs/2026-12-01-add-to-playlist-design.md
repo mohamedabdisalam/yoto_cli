@@ -109,3 +109,13 @@ A reviewer read this doc as a builder would. Their questions were settled as the
 - Backup is written before every update; its path is printed on verify failure; no auto-restore.
 - The playlist is re-read just before writing and the append applies to that fresh copy.
 - `--to` only ever targets a playlist in the author's own `/content/mine` list; a card ID match wins over a title match.
+
+## As built (2026-12-01)
+
+Built on `add-tracks-to-playlist` from `docs/superpowers/plans/2026-12-01-add-to-playlist.md`. Deviations and calls:
+
+- New chapters' `overlayLabel` is always the chapter's position in the final list (equals "continue the numbering" for spool-made playlists, and is the spec's fallback otherwise).
+- Reading the playlist (`spool ls` lookup, `GET /content/{id}`) is not wrapped as a named step, so "Not signed in" and HTTP errors read as they are.
+- Duplicate titles within the same batch are skipped too, not only titles already on the playlist.
+- A failed check after saving reports the card ID and backup path; no automatic restore.
+- Still to confirm on the live run (`SPOOL_LIVE_VIDEO` + `SPOOL_LIVE_VIDEO_2`): that `POST /content` with `cardId` fully replaces chapters, and that Yoto accepts the echoed fields after the four server fields are stripped.
