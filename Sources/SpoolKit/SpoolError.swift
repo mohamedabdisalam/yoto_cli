@@ -22,6 +22,12 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
     case noURLs
     case authExchangeFailed(String)
     case stepFailed(step: String, title: String, underlying: String)
+    case badPlaylist(cardId: String)
+    case playlistNotFound(String)
+    case playlistAmbiguous([CardSummary])
+    case nothingToAdd
+    case verifyFailed(cardId: String, backup: String)
+    case updateUncertain(cardId: String, backup: String, underlying: String)
 
     public var description: String {
         switch self {
@@ -67,6 +73,22 @@ public enum SpoolError: Error, Equatable, CustomStringConvertible {
             return "Yoto rejected the sign-in: \(reason)"
         case .stepFailed(let step, let title, let underlying):
             return "\(step) \"\(title)\" failed: \(underlying)"
+        case .badPlaylist(let cardId):
+            return "Playlist \(cardId) came back in a shape spool doesn't understand; nothing was changed."
+        case .playlistNotFound(let query):
+            return "No playlist called \"\(query)\". Run \"spool ls\" to see your playlists."
+        case .playlistAmbiguous(let cards):
+            let title = cards.first?.title ?? ""
+            var lines = ["More than one playlist is called \"\(title)\":"]
+            lines += cards.map { "  \($0.title) (\($0.cardId))" }
+            lines.append("Run again with the card ID, e.g. --to \(cards.first?.cardId ?? "<cardId>").")
+            return lines.joined(separator: "\n")
+        case .nothingToAdd:
+            return "Nothing to add: every video is already on the playlist."
+        case .updateUncertain(let cardId, let backup, let underlying):
+            return "Updating playlist \(cardId) may or may not have gone through (\(underlying)). Check it in the Yoto app. A copy from before the change is at \(backup)."
+        case .verifyFailed(let cardId, let backup):
+            return "Saved, but playlist \(cardId) doesn't look right afterwards. Check it in the Yoto app. A copy from before the change is at \(backup)."
         }
     }
 

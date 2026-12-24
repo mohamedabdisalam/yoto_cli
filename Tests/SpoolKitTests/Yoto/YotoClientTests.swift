@@ -173,3 +173,46 @@ private let bearer = "Bearer t"
         #expect(r.header("etag") == nil)
     }
 }
+
+@Suite struct YotoClientContentTests {
+    @Test func getContentUnwrapsCard() async throws {
+        let http = FakeHTTPClient()
+        http.enqueue(status: 200, json: try fixture("content_existing"))
+        let card = try await make(http).getContent(cardId: "card1")
+        #expect(card["cardId"]?.stringValue == "card1")
+        let req = http.requests[0]
+        #expect(req.method == "GET")
+        #expect(req.url.absoluteString == "https://api.yotoplay.com/content/card1")
+        #expect(req.url.query == nil)
+        #expect(req.headers["Authorization"] == bearer)
+    }
+
+    @Test func getContentAcceptsUnwrappedObject() async throws {
+        let http = FakeHTTPClient()
+        http.enqueue(status: 200, json: #"{"cardId":"card1","title":"T"}"#)
+        let card = try await make(http).getContent(cardId: "card1")
+        #expect(card["title"]?.stringValue == "T")
+    }
+
+    @Test func getContentRejectsNonObject() async throws {
+        let http = FakeHTTPClient()
+        http.enqueue(status: 200, json: "[]")
+        await #expect(throws: SpoolError.badPlaylist(cardId: "card1")) {
+            try await make(http).getContent(cardId: "card1")
+        }
+    }
+
+    @Test func updateContentPostsWholeCard() async throws {
+        let http = FakeHTTPClient()
+        http.enqueue(status: 200, json: #"{"card":{"cardId":"card1"}}"#)
+        let card = JSONValue.object(["cardId": .string("card1"), "title": .string("T")])
+        try await make(http).updateContent(card)
+        #expect(http.requests.count == 1)
+        let req = http.requests[0]
+        #expect(req.method == "POST")
+        #expect(req.url.absoluteString == "https://api.yotoplay.com/content")
+        #expect(req.headers["Content-Type"] == "application/json")
+        let body = try #require(req.body)
+        #expect(try JSONDecoder().decode(JSONValue.self, from: body) == card)
+    }
+}

@@ -41,3 +41,43 @@ import SpoolKit
         #expect(EventPrinter.duration(3600) == "1:00:00")
     }
 }
+
+@Suite struct EventPrinterAppendTests {
+    let printer = EventPrinter(title: "JoJo ThanksGiving")
+
+    @Test func formatsFoundPlaylist() {
+        #expect(printer.line(for: .foundPlaylist(title: "JoJo ThanksGiving", cardId: "c1", chapters: 3))
+                == "Found playlist \"JoJo ThanksGiving\" (c1, 3 tracks)")
+        #expect(printer.line(for: .foundPlaylist(title: "JoJo ThanksGiving", cardId: "c1", chapters: 1))
+                == "Found playlist \"JoJo ThanksGiving\" (c1, 1 track)")
+    }
+
+    @Test func formatsSkippedAndUpdating() {
+        #expect(printer.line(for: .skippedDuplicate(title: "Moon Song"))
+                == "Skipping \"Moon Song\": already on the playlist")
+        #expect(printer.line(for: .updating(title: "JoJo ThanksGiving"))
+                == "Updating playlist \"JoJo ThanksGiving\"…")
+    }
+
+    @Test func formatsUpdated() {
+        #expect(printer.line(for: .updated(cardId: "c1", added: 1, total: 4))
+                == "Added 1 track to \"JoJo ThanksGiving\" (c1). It now has 4 tracks.")
+        #expect(printer.line(for: .updated(cardId: "c1", added: 2, total: 5))
+                == "Added 2 tracks to \"JoJo ThanksGiving\" (c1). It now has 5 tracks.")
+        #expect(printer.line(for: .updated(cardId: "c1", added: 1, total: 1))
+                == "Added 1 track to \"JoJo ThanksGiving\" (c1). It now has 1 track.")
+    }
+
+    @Test func formatsDryRunAppendPlan() {
+        let c = VideoInfo(url: "https://youtu.be/c", id: "c", title: "C", durationSeconds: 65)
+        #expect(printer.line(for: .dryRunAppendPlan(title: "JoJo ThanksGiving", existing: ["A", "B"], adding: [c])) == """
+            Plan for "JoJo ThanksGiving":
+              Already on it (2):
+                1. A
+                2. B
+              Adding (1):
+                3. C (1:05)
+            Dry run: nothing was uploaded or changed.
+            """)
+    }
+}

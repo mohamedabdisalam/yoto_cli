@@ -1,0 +1,102 @@
+{
+  "card": {
+    "cardId": "card1",
+    "content": {
+      "chapters": [
+        {
+          "ambient": null,
+          "availableFrom": null,
+          "defaultTrackAmbient": null,
+          "defaultTrackDisplay": null,
+          "display": { "icon16x16": null },
+          "duration": 60,
+          "fileSize": 246747,
+          "key": "PmeUAfNAu",
+          "title": "BabyElephantWalk60",
+          "tracks": [
+            {
+              "ambient": null,
+              "channels": "mono",
+              "display": null,
+              "duration": 60,
+              "fileSize": 246747,
+              "format": "aac",
+              "key": "PmeUAfNAu",
+              "overlayLabel": "",
+              "title": "BabyElephantWalk60.m4a",
+              "trackUrl": "yoto:#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "type": "audio",
+              "uid": ""
+            }
+          ]
+        },
+        {
+          "ambient": null,
+          "availableFrom": null,
+          "defaultTrackAmbient": null,
+          "defaultTrackDisplay": null,
+          "display": { "icon16x16": null },
+          "duration": 60,
+          "fileSize": 246736,
+          "key": "j-Z9hn7b5",
+          "title": "Fanfare60",
+          "tracks": [
+            {
+              "ambient": null,
+              "channels": "mono",
+              "display": null,
+              "duration": 60,
+              "fileSize": 246736,
+              "format": "aac",
+              "key": "j-Z9hn7b5",
+              "overlayLabel": "",
+              "title": "Fanfare60.m4a",
+              "trackUrl": "yoto:#BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+              "type": "audio",
+              "uid": ""
+            }
+          ]
+        },
+        {
+          "ambient": null,
+          "availableFrom": null,
+          "defaultTrackAmbient": null,
+          "defaultTrackDisplay": null,
+          "display": { "icon16x16": null },
+          "duration": 3,
+          "fileSize": 17268,
+          "key": "JH4pIZT9m",
+          "title": "CantinaBand3",
+          "tracks": [
+            {
+              "ambient": null,
+              "channels": "mono",
+              "display": null,
+              "duration": 3,
+              "fileSize": 17268,
+              "format": "aac",
+              "key": "JH4pIZT9m",
+              "overlayLabel": "",
+              "title": "CantinaBand3.m4a",
+              "trackUrl": "yoto:#CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+              "type": "audio",
+              "uid": ""
+            }
+          ]
+        }
+      ],
+      "config": { "resumeTimeout": 2592000 },
+      "playbackType": "linear"
+    },
+    "createdAt": "2025-07-03T11:23:22.599Z",
+    "deleted": false,
+    "metadata": {
+      "creators": { "status": "private" },
+      "description": "test again",
+      "media": { "duration": 123, "fileSize": 510751 }
+    },
+    "title": "MY test card",
+    "updatedAt": "2025-08-19T12:12:26.894Z",
+    "userId": "auth0|test-user"
+  }
+}

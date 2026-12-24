@@ -41,7 +41,7 @@ public struct LiveEnvironment: Sendable {
 
     /// Builds the Yoto client only for a real run, so `--dry-run` works without a client ID.
     public func addPipeline() -> AddPipeline {
-        AddPipeline(downloader: YouTubeDownloader(runner: runner), http: http, tempRoot: paths.temp,
+        AddPipeline(downloader: YouTubeDownloader(runner: runner), http: http, tempRoot: paths.temp, backupRoot: paths.backups,
                     yoto: { try yotoClient() })
     }
 }

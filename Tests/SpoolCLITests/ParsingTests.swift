@@ -19,8 +19,15 @@ import ArgumentParser
         #expect(add.maxMinutes == 120)
     }
 
-    @Test func addRequiresNew() {
+    @Test func addRequiresNewOrTo() {
         #expect(throws: (any Error).self) { _ = try Spool.parseAsRoot(["add", "a"]) }
+    }
+
+    @Test func addParsesTo() throws {
+        let add = try #require(try Spool.parseAsRoot(["add", "a", "--to", "JoJo ThanksGiving"]) as? Add)
+        #expect(add.to == "JoJo ThanksGiving")
+        #expect(add.title == nil)
+        #expect(add.urls == ["a"])
     }
 
     @Test func addRequiresURLs() {
@@ -33,7 +40,7 @@ import ArgumentParser
         }
     }
 
-    @Test func addHasNoToOption() {
+    @Test func addRejectsBothNewAndTo() {
         #expect(throws: (any Error).self) {
             _ = try Spool.parseAsRoot(["add", "a", "--new", "X", "--to", "card"])
         }
